@@ -2,6 +2,8 @@
 
 > Pure Rust encoding and decoding for decentralised game invites and their encrypted hello packets.
 
+Needs: Rust, as a git dependency. No network of its own: the caller publishes and subscribes through Nostr relays. Nostr keys for links and hellos. No money.
+
 ## Documentation
 
 - [Invite wire and integration](https://github.com/forgesworn/friend-link-kit/blob/main/README.md): Cargo package name, packet formats and caller responsibilities.

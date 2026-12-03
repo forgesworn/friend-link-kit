@@ -3,6 +3,8 @@
 The Rust crate `decented-invite`: friend links for decentralised games, and the
 two-layer encrypted hello packet that goes with them.
 
+**Needs:** Rust, as a git dependency. No network of its own: the caller publishes and subscribes through Nostr relays. Nostr keys for links and hellos. No money.
+
 A friend link lets someone who has never played with you reach you, even while
 you are offline. It carries a recipient runtime key, a random secret and one to
 three inbox relays. The secret derives a mailbox key (HKDF-SHA256 with the
