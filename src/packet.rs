@@ -174,11 +174,11 @@ pub fn open_hello(
     if packet.ciphertext.len() > PACKET_MAX_CHARS {
         return Err(InviteError::TooLarge("packet"));
     }
-    let key = PublicKey::from_hex(&packet.key).map_err(|_| InviteError::BadHex("packet key"))?;
+    let key = crate::strict_hex::public_key(&packet.key).ok_or(InviteError::BadHex("packet key"))?;
 
     let seal_json = nip44::decrypt(me.secret_key(), &key, &packet.ciphertext)
         .map_err(|_| InviteError::Crypto("packet"))?;
-    let seal: Event = serde_json::from_str(&seal_json).map_err(|_| InviteError::Malformed("seal"))?;
+    let seal: Event = crate::strict_hex::event(&seal_json).ok_or(InviteError::Malformed("seal"))?;
     if seal.kind != Kind::Seal {
         return Err(InviteError::WrongKind("seal"));
     }
