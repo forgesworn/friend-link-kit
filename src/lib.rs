@@ -36,6 +36,7 @@ mod hello;
 mod link;
 mod mailbox;
 mod packet;
+mod strict_hex;
 
 pub use error::InviteError;
 pub use hello::{sanitise_name, Hello, Reply};

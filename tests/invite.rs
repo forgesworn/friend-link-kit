@@ -727,3 +727,31 @@ fn a_lapsed_link_opens_nothing_and_a_verifier_that_says_no_refuses() {
     let opened = open_hello(&w.mailbox, &w.a, &w.link, &ev, NOW, |_, k| *k == signer).unwrap();
     assert_eq!(opened.sender, signer);
 }
+
+#[test]
+fn packet_key_and_seal_hex_must_be_exact_length() {
+    let w = world();
+    let ev = seal_hello(&w.b, &w.link, &w.hello, APP, NOW).unwrap();
+    let (packet, seal) = peel(&w, &ev);
+    let v: serde_json::Value = serde_json::from_str(&packet).unwrap();
+    let key = v["key"].as_str().unwrap().to_string();
+    for bad in [String::new(), key[..62].to_string(), format!("{key}ab")] {
+        let mut p = v.clone();
+        p["key"] = bad.clone().into();
+        assert_eq!(
+            open(&w, &wrap_for(&w, &p.to_string(), p_tag(&w))).unwrap_err(),
+            InviteError::BadHex("packet key"),
+            "{bad:?}"
+        );
+    }
+    let s: serde_json::Value = serde_json::to_value(&seal).unwrap();
+    for field in ["id", "pubkey", "sig"] {
+        let good = s[field].as_str().unwrap().to_string();
+        for bad in [good[..good.len() - 2].to_string(), format!("{good}ab")] {
+            let mut t = s.clone();
+            t[field] = bad.clone().into();
+            let bad_ev = wrap_for(&w, &packet_for(&w, &t.to_string()), p_tag(&w));
+            assert_eq!(open(&w, &bad_ev).unwrap_err(), InviteError::Malformed("seal"), "{field} = {bad:?}");
+        }
+    }
+}
