@@ -9,7 +9,7 @@ repository = "https://github.com/forgesworn/friend-link-kit"
 
 [dependencies]
 base64 = "0.22"
-getrandom = "0.3"
+getrandom = "0.4"
 hex = "0.4"
 hkdf = "0.12"
 nostr = { version = "=0.45.11", features = ["nip44", "nip59", "os-rng"] }
