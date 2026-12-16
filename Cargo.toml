@@ -8,7 +8,7 @@ authors = ["decented"]
 repository = "https://github.com/forgesworn/friend-link-kit"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.3"
 hex = "0.4"
 hkdf = "0.12"
