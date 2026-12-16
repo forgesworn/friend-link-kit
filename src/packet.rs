@@ -1,6 +1,6 @@
 use nostr::nips::nip44;
-use nostr::util::JsonUtil;
-use nostr::{Event, EventBuilder, Keys, Kind, PublicKey, Tag, Timestamp};
+use nostr::prelude::FinalizeEvent;
+use nostr::prelude::{Event, EventBuilder, Keys, Kind, PublicKey, Tag, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -64,12 +64,11 @@ pub fn seal_hello(
     // Layer 1: the seal, signed by the sender's runtime key.
     let seal = EventBuilder::new(Kind::Seal, content)
         .custom_created_at(backdated(now)?)
-        .sign_with_keys(sender)
+        .finalize(sender)
         .map_err(|_| InviteError::BadSignature("seal"))?;
 
     // Layer 2: a fresh key encrypts the whole seal to the link's recipient.
-    let seal_json = seal
-        .try_as_json()
+    let seal_json = serde_json::to_string(&seal)
         .map_err(|_| InviteError::Malformed("seal"))?;
     let eph_inner = Keys::generate();
     let ciphertext = nip44::encrypt(
@@ -108,7 +107,7 @@ pub fn seal_hello(
     EventBuilder::new(Kind::GiftWrap, outer)
         .tag(Tag::public_key(mailbox.public_key()))
         .custom_created_at(backdated(now)?)
-        .sign_with_keys(&eph_outer)
+        .finalize(&eph_outer)
         .map_err(|_| InviteError::BadSignature("wrap"))
 }
 
@@ -179,7 +178,7 @@ pub fn open_hello(
 
     let seal_json = nip44::decrypt(me.secret_key(), &key, &packet.ciphertext)
         .map_err(|_| InviteError::Crypto("packet"))?;
-    let seal = Event::from_json(&seal_json).map_err(|_| InviteError::Malformed("seal"))?;
+    let seal: Event = serde_json::from_str(&seal_json).map_err(|_| InviteError::Malformed("seal"))?;
     if seal.kind != Kind::Seal {
         return Err(InviteError::WrongKind("seal"));
     }

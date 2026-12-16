@@ -2,8 +2,8 @@
 
 use decented_invite::*;
 use nostr::nips::nip44;
-use nostr::util::JsonUtil;
-use nostr::{Event, EventBuilder, Keys, Kind, PublicKey, Tag, Timestamp};
+use nostr::prelude::FinalizeEvent;
+use nostr::prelude::{Event, EventBuilder, Keys, Kind, PublicKey, Tag, Timestamp};
 use sha2::{Digest, Sha256};
 
 const APP: &str = "test-app";
@@ -64,7 +64,7 @@ fn seal_ev(sender: &Keys, content: &str, tags: Vec<Tag>) -> Event {
     EventBuilder::new(Kind::Seal, content)
         .tags(tags)
         .custom_created_at(Timestamp::from(NOW - 10))
-        .sign_with_keys(sender)
+        .finalize(sender)
         .unwrap()
 }
 
@@ -96,7 +96,7 @@ fn wrap_for(w: &World, packet: &str, tags: Vec<Tag>) -> Event {
     EventBuilder::new(Kind::GiftWrap, ct)
         .tags(tags)
         .custom_created_at(Timestamp::from(NOW - 10))
-        .sign_with_keys(&eph)
+        .finalize(&eph)
         .unwrap()
 }
 
@@ -110,7 +110,7 @@ fn peel(w: &World, ev: &Event) -> (String, Event) {
     let v: serde_json::Value = serde_json::from_str(&packet).unwrap();
     let key = PublicKey::from_hex(v["key"].as_str().unwrap()).unwrap();
     let seal = nip44::decrypt(w.a.secret_key(), &key, v["ciphertext"].as_str().unwrap()).unwrap();
-    (packet, Event::from_json(seal).unwrap())
+    (packet, serde_json::from_str::<Event>(&seal).unwrap())
 }
 
 fn good_hello_json(w: &World) -> String {
@@ -242,7 +242,7 @@ fn wrong_link_hash_rejected() {
     let mut h = w.hello.clone();
     h.link = [9u8; 32];
     let seal = seal_ev(&w.b, &h.to_json().unwrap(), vec![]);
-    let ev = wrap_for(&w, &packet_for(&w, &seal.as_json()), p_tag(&w));
+    let ev = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&seal).unwrap()), p_tag(&w));
     assert_eq!(open(&w, &ev).unwrap_err(), InviteError::LinkMismatch);
 }
 
@@ -267,7 +267,7 @@ fn tampered_outer_rejected() {
     let eph = Keys::generate();
     let junk = EventBuilder::new(Kind::GiftWrap, "not a ciphertext")
         .tags(p_tag(&w))
-        .sign_with_keys(&eph)
+        .finalize(&eph)
         .unwrap();
     assert_eq!(open(&w, &junk).unwrap_err(), InviteError::Crypto("outer"));
 }
@@ -305,27 +305,27 @@ fn tampered_seal_rejected() {
     let (_, mut seal) = peel(&w, &ev);
     // Change the content but keep the signature.
     seal.content = seal.content.replace("Sam", "Eve");
-    let bad = wrap_for(&w, &packet_for(&w, &seal.as_json()), p_tag(&w));
+    let bad = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&seal).unwrap()), p_tag(&w));
     assert_eq!(
         open(&w, &bad).unwrap_err(),
         InviteError::BadSignature("seal")
     );
     // Wrong kind for the seal.
     let not_seal = EventBuilder::new(Kind::TextNote, good_hello_json(&w))
-        .sign_with_keys(&w.b)
+        .finalize(&w.b)
         .unwrap();
-    let bad = wrap_for(&w, &packet_for(&w, &not_seal.as_json()), p_tag(&w));
+    let bad = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&not_seal).unwrap()), p_tag(&w));
     assert_eq!(open(&w, &bad).unwrap_err(), InviteError::WrongKind("seal"));
     // Bad hello JSON inside a valid seal.
     for content in ["{}", "nope", r#"{"v":2,"kind":"friend-hello"}"#] {
         let s = seal_ev(&w.b, content, vec![]);
-        let bad = wrap_for(&w, &packet_for(&w, &s.as_json()), p_tag(&w));
+        let bad = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&s).unwrap()), p_tag(&w));
         assert!(open(&w, &bad).is_err(), "{content}");
     }
     // A reply is not a hello.
     let r = Reply::new(w.link.hash(), "x", vec![], att_for(&w.b)).unwrap();
     let s = seal_ev(&w.b, &r.to_json().unwrap(), vec![]);
-    let bad = wrap_for(&w, &packet_for(&w, &s.as_json()), p_tag(&w));
+    let bad = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&s).unwrap()), p_tag(&w));
     assert_eq!(
         open(&w, &bad).unwrap_err(),
         InviteError::WrongKind("hello payload")
@@ -339,7 +339,7 @@ fn oversize_each_layer_rejected() {
     let eph = Keys::generate();
     let big = EventBuilder::new(Kind::GiftWrap, "a".repeat(OUTER_MAX_CHARS + 1))
         .tags(p_tag(&w))
-        .sign_with_keys(&eph)
+        .finalize(&eph)
         .unwrap();
     assert_eq!(open(&w, &big).unwrap_err(), InviteError::TooLarge("outer"));
     // Packet.
@@ -355,7 +355,7 @@ fn oversize_each_layer_rejected() {
     );
     // Hello (seal content).
     let seal = seal_ev(&w.b, &"x".repeat(HELLO_MAX_BYTES + 1), vec![]);
-    let bad = wrap_for(&w, &packet_for(&w, &seal.as_json()), p_tag(&w));
+    let bad = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&seal).unwrap()), p_tag(&w));
     assert_eq!(open(&w, &bad).unwrap_err(), InviteError::TooLarge("hello"));
     // At the limit a hello of exactly 8192 bytes is not refused for size.
     let at_limit = format!(
@@ -365,7 +365,7 @@ fn oversize_each_layer_rejected() {
     );
     assert_eq!(at_limit.len(), HELLO_MAX_BYTES);
     let seal = seal_ev(&w.b, &at_limit, vec![]);
-    let ok = wrap_for(&w, &packet_for(&w, &seal.as_json()), p_tag(&w));
+    let ok = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&seal).unwrap()), p_tag(&w));
     assert!(open(&w, &ok).is_ok());
     // Attestation over 2048 bytes.
     assert_eq!(
@@ -401,7 +401,7 @@ fn oversize_each_layer_rejected() {
 fn extra_or_wrong_tags_rejected() {
     let w = world();
     let seal = seal_ev(&w.b, &good_hello_json(&w), vec![]);
-    let packet = packet_for(&w, &seal.as_json());
+    let packet = packet_for(&w, &serde_json::to_string(&seal).unwrap());
     // Sanity: the hand-built path is accepted.
     assert!(open(&w, &wrap_for(&w, &packet, p_tag(&w))).is_ok());
     // Extra tag on the outer.
@@ -438,7 +438,7 @@ fn extra_or_wrong_tags_rejected() {
     .unwrap();
     let k1 = EventBuilder::new(Kind::TextNote, ct)
         .tags(p_tag(&w))
-        .sign_with_keys(&eph)
+        .finalize(&eph)
         .unwrap();
     assert_eq!(open(&w, &k1).unwrap_err(), InviteError::WrongKind("outer"));
     // Extra tag on the seal.
@@ -447,7 +447,7 @@ fn extra_or_wrong_tags_rejected() {
         &good_hello_json(&w),
         vec![Tag::parse(["x", "y"]).unwrap()],
     );
-    let bad = wrap_for(&w, &packet_for(&w, &seal.as_json()), p_tag(&w));
+    let bad = wrap_for(&w, &packet_for(&w, &serde_json::to_string(&seal).unwrap()), p_tag(&w));
     assert_eq!(open(&w, &bad).unwrap_err(), InviteError::BadTags("seal"));
 }
 

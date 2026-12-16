@@ -1,5 +1,5 @@
 use hkdf::Hkdf;
-use nostr::{Keys, SecretKey};
+use nostr::prelude::{Keys, SecretKey};
 use sha2::Sha256;
 
 use crate::{InviteError, Result};
